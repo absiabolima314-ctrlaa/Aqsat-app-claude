@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#203a5a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="أقساط العمارة">
+<link rel="manifest" href="manifest.json">
+<title>أقساط العمارة</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Geeza Pro",Tahoma,sans-serif;background:#f3f5f8;color:#1b2430;padding-bottom:env(safe-area-inset-bottom)}
+header{background:#203a5a;color:#fff;padding:calc(env(safe-area-inset-top) + 16px) 16px 16px;border-bottom:4px solid #c3a359}
+h1{margin:0 0 8px;font-size:22px}
+main{max-width:640px;margin:auto;padding:12px}
+input,button{font:inherit;font-size:16px;border-radius:8px;padding:10px;border:1px solid #c8d0da;width:100%}
+button{background:#203a5a;color:#fff;border:0;margin-top:8px}
+.alt{background:#c3a359;color:#14243a}
+.row{background:#fff;border-radius:10px;padding:12px;margin-top:8px;border-right:4px solid #c3a359;cursor:pointer}
+.row b{display:block}
+progress{width:100%;accent-color:#c3a359}
+dialog{border:0;border-radius:14px;width:min(94vw,520px);padding:16px}
+label{display:block;margin-top:8px;font-size:14px}
+li{margin:6px 0}
+.link{background:none;color:#a12622;width:auto;padding:0 8px;margin:0}
+</style>
+</head>
+<body>
+<header><h1>أقساط العمارة</h1><div id="sum"></div></header>
+<main>
+<input id="q" type="search" placeholder="ابحث بالاسم أو رقم الشقة">
+<div id="list"></div>
+<button class="alt" id="exp">حفظ نسخة احتياطية</button>
+<label>استرجاع نسخة احتياطية<input id="imp" type="file" accept=".json"></label>
+</main>
+<dialog id="dlg">
+<label>اسم الزبون<input id="name"></label>
+<label>الشقة<input id="unit"></label>
+<label>قيمة العقد (د.ل)<input id="total" type="number" inputmode="decimal" min="0"></label>
+<button id="save">حفظ البيانات</button>
+<h3 id="rest"></h3>
+<label>دفعة جديدة (د.ل)<input id="amt" type="number" inputmode="decimal" min="0"></label>
+<label>تاريخ الدفعة<input id="date" type="date"></label>
+<button class="alt" id="pay">تسجيل الدفعة</button>
+<ul id="pays"></ul>
+<button id="close">إغلاق</button>
+</dialog>
+<script>
+const KEY='aqsat-v1', $=id=>document.getElementById(id);
+const fresh=()=>Array.from({length:44},(_,i)=>({name:'',unit:String(i+1),total:0,pays:[]}));
+let data;
+try{data=JSON.parse(localStorage.getItem(KEY))||fresh()}catch(e){data=fresh()}
+let cur=0;
+const fmt=n=>n.toLocaleString('en-US')+' د.ل';
+const paid=c=>c.pays.reduce((s,p)=>s+p.amount,0);
+const esc=s=>String(s).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+function store(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){alert('تعذر الحفظ، احفظ نسخة احتياطية')}}
+function render(){
+  const q=$('q').value.trim();
+  const t=data.reduce((s,c)=>s+c.total,0), p=data.reduce((s,c)=>s+paid(c),0);
+  $('sum').textContent='المحصّل '+fmt(p)+'، المتبقي '+fmt(t-p);
+  $('list').innerHTML=data.map((c,i)=>(c.name+' '+c.unit).includes(q)?
+    `<div class="row" data-i="${i}"><b>شقة ${esc(c.unit)}: ${esc(c.name||'بدون اسم')}</b>المتبقي ${fmt(c.total-paid(c))}<progress max="${c.total||1}" value="${paid(c)}"></progress></div>`:'').join('');
+}
+function detail(){
+  const c=data[cur];
+  $('rest').textContent='المدفوع '+fmt(paid(c))+'، المتبقي '+fmt(c.total-paid(c));
+  $('pays').innerHTML=c.pays.map((p,i)=>`<li>${esc(p.date)}: ${fmt(p.amount)} <button class="link" data-d="${i}">حذف</button></li>`).join('');
+}
+$('list').onclick=e=>{
+  const r=e.target.closest('.row'); if(!r)return;
+  cur=+r.dataset.i; const c=data[cur];
+  $('name').value=c.name; $('unit').value=c.unit; $('total').value=c.total||'';
+  $('amt').value=''; $('date').value=new Date().toLocaleDateString('en-CA');
+  detail(); $('dlg').showModal();
+};
+$('save').onclick=()=>{Object.assign(data[cur],{name:$('name').value.trim(),unit:$('unit').value.trim(),total:Math.max(0,+$('total').value||0)});store();detail();render()};
+$('pay').onclick=()=>{const a=+$('amt').value; if(!(a>0))return alert('اكتب قيمة الدفعة');
+  data[cur].pays.push({amount:a,date:$('date').value});$('amt').value='';store();detail();render()};
+$('pays').onclick=e=>{const i=e.target.dataset.d; if(i!==undefined&&confirm('حذف الدفعة؟')){data[cur].pays.splice(+i,1);store();detail();render()}};
+$('close').onclick=()=>$('dlg').close();
+$('q').oninput=render;
+$('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='aqsat-backup.json';a.click()};
+$('imp').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());
+  if(!Array.isArray(d)||!d.every(c=>Array.isArray(c.pays)))throw 0;
+  if(confirm('استبدال البيانات الحالية؟')){data=d;store();render()}}catch(x){alert('الملف غير صالح')}e.target.value=''};
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
